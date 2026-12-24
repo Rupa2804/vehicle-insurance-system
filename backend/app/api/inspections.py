@@ -7,7 +7,6 @@ from app.database.database import get_db
 from app.models.claim import Claim
 from app.models.inspection import Inspection
 from app.models.user import User
-from app.models.vehicle import Vehicle
 from app.schemas.inspection import (
     InspectionCreate,
     InspectionResponse,
@@ -30,11 +29,12 @@ router = APIRouter(
 def create_inspection(
     data: InspectionCreate,
     db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     service = InspectionService(db)
 
     try:
-        return service.create_inspection(data)
+        return service.create_inspection(data, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -56,8 +56,7 @@ def get_all_inspections(
             return (
                 db.query(Inspection)
                 .join(Claim, Inspection.claim_id == Claim.id)
-                .join(Vehicle, Claim.vehicle_id == Vehicle.id)
-                .filter(Vehicle.customer_id == user.customer_id)
+                .filter(Claim.customer_id == user.customer_id)
                 .offset(skip)
                 .limit(limit)
                 .all()
@@ -141,7 +140,7 @@ def update_inspection(
     service = InspectionService(db)
 
     try:
-        return service.update_inspection(inspection_id, data)
+        return service.update_inspection(inspection_id, data, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

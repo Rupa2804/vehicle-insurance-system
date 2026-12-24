@@ -1,0 +1,4 @@
+# The project's single settings file holds secrets: never commit it.
+.env
+.env.*
+!.env.example

@@ -19,12 +19,14 @@ class SurveyorUpdate(BaseModel):
     phone: str | None = Field(default=None, pattern=r"^[0-9]{10}$")
     region: str | None = Field(default=None, max_length=100)
     specialization: str | None = Field(default=None, max_length=100)
-    availability_status: str | None = None
+    availability_status: str | None = Field(default=None, max_length=30)
+    max_active_inspections: int | None = Field(default=None, ge=1, le=50)
 
 
 class SurveyorResponse(SurveyorBase):
     id: int
     availability_status: str
     active_claim_count: int
+    max_active_inspections: int
 
     model_config = ConfigDict(from_attributes=True)

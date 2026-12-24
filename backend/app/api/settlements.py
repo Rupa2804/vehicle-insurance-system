@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.permissions import authorize_request
 from app.database.database import get_db
+from app.models.user import User
 from app.schemas.settlement import SettlementCreate, SettlementResponse
 from app.services.settlement_service import SettlementService
 from app.utils.exceptions import NotFoundError, ValidationError
@@ -22,11 +23,12 @@ router = APIRouter(
 )
 def create_settlement(
     data: SettlementCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     try:
         service = SettlementService(db)
-        settlement = service.create(data)
+        settlement = service.create(data, user)
 
         db.commit()
         db.refresh(settlement)
@@ -86,14 +88,16 @@ def get_settlement_by_claim(
 def update_settlement(
     settlement_id: int,
     data: SettlementCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     try:
         service = SettlementService(db)
 
         settlement = service.update(
             settlement_id,
-            data
+            data,
+            user,
         )
 
         db.commit()

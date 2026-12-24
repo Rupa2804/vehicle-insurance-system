@@ -30,6 +30,7 @@ htmlcov/
 Thumbs.db
 .vercel
 .env*
+!.env.example
 .venv/
 venv/
 env/

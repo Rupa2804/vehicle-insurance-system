@@ -17,6 +17,12 @@ from app.models.settlement import Settlement
 from app.models.surveyor import Surveyor
 from app.models.vehicle import Vehicle
 from app.models.user import User
+from app.models.claim_evidence import ClaimEvidence
+from app.models.claim_event import ClaimEvent
+from app.models.evidence_request import EvidenceRequest
+from app.models.inspection_finding import InspectionFinding
+from app.models.notification import Notification
+from app.models.video_session import VideoSession
 
 
 engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
@@ -28,7 +34,13 @@ SessionLocal = sessionmaker(
 
 
 def create_db_and_tables() -> None:
-    Base.metadata.create_all(bind=engine)
+    """Create tables automatically for local SQLite only.
+
+    PostgreSQL schemas are managed by Alembic (``alembic upgrade head``), because
+    ``create_all`` cannot add columns or constraints to existing tables.
+    """
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(bind=engine)
 
 
 def init_db() -> None:
@@ -42,4 +54,3 @@ def get_db():
     finally:
         db.close()
 
-print("Database in use:", engine.dialect.name)

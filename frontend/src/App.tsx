@@ -6,6 +6,7 @@ import {
   Outlet,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 import type { ReactNode } from "react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
@@ -20,6 +21,24 @@ const Login = lazy(() =>
 );
 const ReportsPage = lazy(() =>
   import("./pages/ReportsPage").then((module) => ({ default: module.ReportsPage })),
+);
+const LandingPage = lazy(() =>
+  import("./pages/LandingPage").then((module) => ({ default: module.LandingPage })),
+);
+const ClaimDetailPage = lazy(() =>
+  import("./pages/ClaimDetailPage").then((module) => ({ default: module.ClaimDetailPage })),
+);
+const SelfInspectionPage = lazy(() =>
+  import("./pages/SelfInspectionPage").then((module) => ({ default: module.SelfInspectionPage })),
+);
+const InspectionPage = lazy(() =>
+  import("./pages/InspectionPage").then((module) => ({ default: module.InspectionPage })),
+);
+const VideoSessionPage = lazy(() =>
+  import("./pages/VideoSessionPage").then((module) => ({ default: module.VideoSessionPage })),
+);
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })),
 );
 const ResourcePage = lazy(() =>
   import("./pages/ResourcePage").then((module) => ({ default: module.ResourcePage })),
@@ -41,8 +60,18 @@ const resourceRoles: Record<string, Role[]> = {
 
 function ProtectedRoute() {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <div className="app-loading"><div className="loading-mark" /><span>Preparing your workspace…</span></div>;
-  return user ? <Outlet /> : <Navigate to="/login" replace />;
+  if (user) return <Outlet />;
+  // Signed-out visitors to the home page see the public landing page.
+  if (location.pathname === "/") {
+    return <Suspense fallback={<RouteLoading />}><LandingPage /></Suspense>;
+  }
+  return <Navigate to="/login" replace />;
+}
+
+function Lazy({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<RouteLoading />}>{children}</Suspense>;
 }
 
 function RoleRoute({ roles, children }: { roles: Role[]; children: ReactNode }) {
@@ -83,6 +112,32 @@ function ApplicationRoutes() {
         <Route element={<Shell />}>
           <Route index element={<Suspense fallback={<RouteLoading />}><Dashboard /></Suspense>} />
           {resourceRoutes}
+          <Route path="/claims/:claimId" element={<Lazy><ClaimDetailPage /></Lazy>} />
+          <Route
+            path="/inspections/:inspectionId/self"
+            element={
+              <RoleRoute roles={["CUSTOMER", "AGENT", "CLAIMS_OFFICER", "SURVEYOR", "MANAGER", "ADMIN"]}>
+                <Lazy><SelfInspectionPage /></Lazy>
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/inspections/:inspectionId"
+            element={
+              <RoleRoute roles={["CUSTOMER", "CLAIMS_OFFICER", "SURVEYOR", "MANAGER", "ADMIN"]}>
+                <Lazy><InspectionPage /></Lazy>
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/video-sessions/:sessionId"
+            element={
+              <RoleRoute roles={["CUSTOMER", "SURVEYOR"]}>
+                <Lazy><VideoSessionPage /></Lazy>
+              </RoleRoute>
+            }
+          />
+          <Route path="/notifications" element={<Lazy><NotificationsPage /></Lazy>} />
           <Route
             path="/reports"
             element={
