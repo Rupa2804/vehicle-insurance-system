@@ -14,9 +14,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { NewClaimModal } from "../components/NewClaimModal";
 import { api, readableError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { EmptyState, formatDate, StatusBadge } from "./Dashboard";
+import { EmptyState, formatDate, money, sentenceCase, StatusBadge } from "../components/common";
 import { loadResource, resources, type Field } from "../components/resources";
 import type { RecordData } from "../types";
 
@@ -31,8 +32,15 @@ function titleCase(value: string): string {
 function displayValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (key.endsWith("_at") || key.endsWith("_date")) return formatDate(value);
+  if (key.endsWith("_amount") || key.endsWith("_cost") || key === "amount" || key === "premium" || key === "coverage_limit" || key === "deductible") return money(value);
   if (typeof value === "object") return JSON.stringify(value);
+  // Enum values such as COLLISION or UNDER_REVIEW read as words.
+  if (typeof value === "string" && /^[A-Z][A-Z_]+$/.test(value)) return sentenceCase(value);
   return String(value);
+}
+
+function columnLabel(key: string): string {
+  return sentenceCase(key).replace(/\bid\b/i, "ID");
 }
 
 function toPayload(form: HTMLFormElement, fields: Field[]): Record<string, unknown> {
@@ -235,6 +243,8 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
   const canDecideClaims = canApprove && resourceKey === "claims";
   const canApproveAssessments = canApprove && resourceKey === "assessments";
   const hasActions =
+    resourceKey === "claims" ||
+    resourceKey === "inspections" ||
     canUpdate ||
     canDelete ||
     canApproveAssessments ||
@@ -300,7 +310,6 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
     <div className="page-stack">
       <section className="page-heading">
         <div>
-          <div className="eyebrow">OPERATIONS</div>
           <h1>{definition.title}</h1>
           <p className="page-subtitle">{definition.description}</p>
         </div>
@@ -380,7 +389,7 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
                             setSortKey(column);
                           }}
                         >
-                          {titleCase(column)}
+                          {columnLabel(column)}
                           {sortKey === column ? <ArrowDownWideNarrow size={13} /> : null}
                         </button>
                       </th>
@@ -402,6 +411,18 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
                       ))}
                       {hasActions && (
                         <td><div className="row-actions">
+                          {(resourceKey === "claims" || resourceKey === "inspections") && (
+                            <Link
+                              className="button button-table"
+                              to={resourceKey === "claims"
+                                ? `/claims/${row.id}`
+                                : row.inspection_type === "SELF"
+                                  ? `/inspections/${row.id}/self`
+                                  : `/inspections/${row.id}`}
+                            >
+                              Open
+                            </Link>
+                          )}
                           {canUpdate && definition.updateEndpoint && (
                             <button className="icon-button row-action" title="Edit record" onClick={() => {
                               setActionError("");
@@ -422,22 +443,9 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
                             </button>
                           )}
                           {canDecideClaims && String(row.status).toUpperCase() === "UNDER_REVIEW" && (
-                            <>
-                              <button
-                                className="button button-table"
-                                disabled={claimStatusMutation.isPending}
-                                onClick={() => claimStatusMutation.mutate({ id: row.id, status: "APPROVED" })}
-                              >
-                                Approve
-                              </button>
-                              <button
-                                className="button button-table"
-                                disabled={claimStatusMutation.isPending}
-                                onClick={() => claimStatusMutation.mutate({ id: row.id, status: "REJECTED" })}
-                              >
-                                Reject
-                              </button>
-                            </>
+                            // Approval needs the review checks and rejection needs a
+                            // reason, so decisions are made on the claim page.
+                            <Link className="button button-table" to={`/claims/${row.id}`}>Decide</Link>
                           )}
                           {canProcessPayments && resourceKey === "payments" && (
                             <>
@@ -473,13 +481,14 @@ export function ResourcePage({ resourceKey }: { resourceKey: string }) {
         )}
       </section>
 
-      {(creating || editing) && (
+      {creating && resourceKey === "claims" && <NewClaimModal onClose={clearModal} />}
+      {((creating && resourceKey !== "claims") || editing) && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) clearModal();
         }}>
           <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div className="modal-heading">
-              <div><div className="eyebrow">{editing ? "UPDATE RECORD" : "NEW RECORD"}</div><h2 id="modal-title">{editing ? `Edit ${definition.singular}` : `Add ${definition.singular}`}</h2></div>
+              <div><h2 id="modal-title">{editing ? `Edit ${definition.singular}` : `Add ${definition.singular}`}</h2></div>
               <button className="icon-button" onClick={clearModal} aria-label="Close"><X size={18} /></button>
             </div>
             <form className="data-form" onSubmit={(event) => submitForm(event, modalFields)}>

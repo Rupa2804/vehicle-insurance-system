@@ -28,10 +28,12 @@ class ClaimUpdate(BaseModel):
 
 class ClaimStatusUpdate(BaseModel):
     status: Literal["UNDER_REVIEW", "APPROVED", "REJECTED"]
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 class ClaimResponse(ClaimBase):
     id: int
+    customer_id: int
     claim_number: str
     status: str
     created_at: datetime

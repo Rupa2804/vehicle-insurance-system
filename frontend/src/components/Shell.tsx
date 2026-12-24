@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  Activity,
   AlertTriangle,
+  Bell,
   ArrowLeftRight,
   BarChart3,
   CarFront,
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { NotificationBell } from "./NotificationBell";
 import type { Role } from "../types";
 
 interface NavigationItem {
@@ -107,6 +108,7 @@ const navigation: NavigationItem[] = [
     icon: BarChart3,
     roles: ["FINANCE", "MANAGER", "ADMIN"],
   },
+  { label: "Notifications", path: "/notifications", icon: Bell, roles: allRoles },
   { label: "User access", path: "/users", icon: FileCheck2, roles: ["ADMIN"] },
 ];
 
@@ -120,7 +122,14 @@ export function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const activePage =
-    navigation.find((item) => item.path === location.pathname)?.label ?? "Overview";
+    navigation.find((item) => item.path === location.pathname)?.label ??
+    (location.pathname.startsWith("/claims/")
+      ? "Claim"
+      : location.pathname.startsWith("/inspections/")
+        ? "Inspection"
+        : location.pathname.startsWith("/video-sessions/")
+          ? "Video call"
+          : "Overview");
   const visibleNavigation = navigation.filter((item) => user && item.roles.includes(user.role));
 
   function signOut() {
@@ -141,32 +150,24 @@ export function Shell() {
       {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
         <div className="brand">
-          <div className="brand-mark"><ShieldCheck size={21} strokeWidth={2.1} /></div>
-          <div>
-            <div className="brand-name">claimcare-portal</div>
-            <div className="brand-caption">CLAIMS MANAGEMENT</div>
-          </div>
+          <div className="brand-mark"><ShieldCheck size={16} strokeWidth={1.75} /></div>
+          <div className="brand-name">claimcare-portal</div>
         </div>
-        <div className="workspace-label">WORKSPACE</div>
         <nav className="navigation" aria-label="Main navigation">
           {visibleNavigation.map(({ icon: Icon, ...item }) => (
             <NavLink
               key={item.path}
               to={item.path}
-              end={item.path === "/"}
+              end={item.path === "/" || item.path === "/notifications"}
               className={({ isActive }) => `nav-item ${isActive ? "nav-item-active" : ""}`}
               onClick={() => setMobileOpen(false)}
             >
-              <Icon size={18} strokeWidth={1.9} />
+              <Icon size={16} strokeWidth={1.5} />
               <span>{item.label}</span>
             </NavLink>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-support">
-            <div className="support-icon"><Activity size={17} /></div>
-            <div><strong>Claims, in sync.</strong><span>One clear view of every next step.</span></div>
-          </div>
           <div className="sidebar-user">
             <div className="avatar">{user?.email.slice(0, 1).toUpperCase()}</div>
             <div className="sidebar-user-info">
@@ -180,18 +181,16 @@ export function Shell() {
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{activePage}</strong></div>
           <div className="topbar-right">
-            <span className="secure-label"><span className="secure-dot" /> Secure workspace</span>
-            <div className="topbar-avatar">{user?.email.slice(0, 1).toUpperCase()}</div>
+            <NotificationBell />
             <button className="button button-secondary sign-out" type="button" onClick={signOut}>
-              <LogOut size={16} />
+              <LogOut size={16} strokeWidth={1.5} />
               <span>Log out</span>
             </button>
           </div>
         </header>
         <main className="page-content"><Outlet /></main>
         <footer className="footer">
-          <span>claimcare-portal · Insurance operations</span>
-          <span>Role-aware access · Data from your claims system</span>
+          <span>claimcare-portal</span>
         </footer>
       </div>
     </div>

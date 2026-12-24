@@ -11,7 +11,6 @@ from app.models.claim import Claim
 from app.models.damage_assessment import DamageAssessment
 from app.models.inspection import Inspection
 from app.models.user import User
-from app.models.vehicle import Vehicle
 from app.schemas.damage_assessment import (
     DamageAssessmentCreate,
     DamageAssessmentResponse,
@@ -56,7 +55,7 @@ def create_assessment(
             )
             if assigned is None:
                 raise HTTPException(status_code=404, detail="Assigned claim not found")
-        return service.create_assessment(data)
+        return service.create_assessment(data, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -78,8 +77,7 @@ def get_all_assessments(
             return (
                 db.query(DamageAssessment)
                 .join(Claim, DamageAssessment.claim_id == Claim.id)
-                .join(Vehicle, Claim.vehicle_id == Vehicle.id)
-                .filter(Vehicle.customer_id == user.customer_id)
+                .filter(Claim.customer_id == user.customer_id)
                 .offset(skip)
                 .limit(limit)
                 .all()
@@ -195,6 +193,7 @@ def approve_assessment(
     assessment_id: int,
     data: AssessmentApprovalRequest,
     db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     service = DamageAssessmentService(db)
 
@@ -202,6 +201,7 @@ def approve_assessment(
         return service.approve_assessment(
             assessment_id,
             data.approved_cost,
+            user,
         )
     except ValueError as exc:
         raise HTTPException(

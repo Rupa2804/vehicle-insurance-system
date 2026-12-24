@@ -2,7 +2,9 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.models.user import User
 from app.repositories.claim_repository import ClaimRepository
+from app.services.event_service import OFFICERS, SURVEYOR, EventService
 from app.repositories.damage_assessment_repository import (
     DamageAssessmentRepository,
 )
@@ -10,7 +12,7 @@ from app.schemas.damage_assessment import (
     DamageAssessmentCreate,
     DamageAssessmentUpdate,
 )
-from app.utils.exceptions import NotFoundError
+from app.utils.exceptions import ConflictError, NotFoundError
 
 
 class DamageAssessmentService:
@@ -20,7 +22,7 @@ class DamageAssessmentService:
         self.repository = DamageAssessmentRepository(db)
         self.claim_repository = ClaimRepository(db)
 
-    def create_assessment(self, data: DamageAssessmentCreate):
+    def create_assessment(self, data: DamageAssessmentCreate, actor: User | None = None):
         assessment_data = data.model_dump()
 
         claim = self.claim_repository.get_by_id(
@@ -35,7 +37,20 @@ class DamageAssessmentService:
                 "Approved cost cannot be set during creation"
             )
 
+        if actor is not None:
+            assessment_data["created_by_user_id"] = actor.id
         assessment = self.repository.create(assessment_data)
+        EventService(self.db).record(
+            claim,
+            "ASSESSMENT_CREATED",
+            actor,
+            details={
+                "assessment_id": assessment.id,
+                "component": assessment.component,
+                "estimated_cost": assessment.estimated_cost,
+            },
+            notify=[OFFICERS],
+        )
         self.db.commit()
         self.db.refresh(assessment)
 
@@ -77,6 +92,11 @@ class DamageAssessmentService:
         if not assessment:
             raise NotFoundError("Damage assessment not found")
 
+        if assessment.approved_cost is not None:
+            raise ConflictError(
+                "An approved assessment can no longer be edited"
+            )
+
         update_data = data.model_dump(exclude_unset=True)
 
         # Prevent ordinary updates from changing an approved amount.
@@ -97,6 +117,7 @@ class DamageAssessmentService:
         self,
         assessment_id: int,
         approved_cost: Decimal,
+        actor: User | None = None,
     ):
         assessment = self.repository.get_by_id(assessment_id)
 
@@ -114,6 +135,17 @@ class DamageAssessmentService:
         assessment = self.repository.update(
             assessment,
             {"approved_cost": approved_cost},
+        )
+        EventService(self.db).record(
+            assessment.claim_id,
+            "ASSESSMENT_APPROVED",
+            actor,
+            details={
+                "assessment_id": assessment.id,
+                "approved_cost": approved_cost,
+            },
+            internal=True,
+            notify=[SURVEYOR],
         )
         self.db.commit()
         self.db.refresh(assessment)

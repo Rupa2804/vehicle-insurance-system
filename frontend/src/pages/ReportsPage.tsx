@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, CircleDollarSign, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { api, readableError } from "../api/client";
-import { EmptyState } from "./Dashboard";
+import { EmptyState } from "../components/common";
 import type { RecordData } from "../types";
 
 interface ReportData {
@@ -32,7 +32,7 @@ export function ReportsPage() {
   });
 
   if (query.isLoading) {
-    return <div className="page-stack"><div className="page-heading"><div><div className="eyebrow">INSIGHTS</div><h1>Reports</h1><p className="page-subtitle">Live settlement and payment summaries.</p></div></div><div className="report-skeleton" /></div>;
+    return <div className="page-stack"><div className="page-heading"><div><h1>Reports</h1><p className="page-subtitle">Live settlement and payment summaries.</p></div></div><div className="report-skeleton" /></div>;
   }
   if (query.isError) {
     return (
@@ -69,8 +69,7 @@ export function ReportsPage() {
 function PageTitle() {
   return (
     <section className="page-heading">
-      <div><div className="eyebrow">INSIGHTS</div><h1>Reports</h1><p className="page-subtitle">Live settlement and payment summaries.</p></div>
-      <span className="panel-icon"><BarChart3 size={18} /></span>
+      <div><h1>Reports</h1><p className="page-subtitle">Live settlement and payment summaries.</p></div>
     </section>
   );
 }
@@ -86,10 +85,9 @@ function ReportMetric({
   const formatted = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(numericValue);
   return (
     <article className="metric-card">
-      <div className="metric-icon metric-blue"><CircleDollarSign size={19} /></div>
       <span className="metric-label">{label}</span>
       <strong className="metric-value report-value">{formatted}</strong>
-      <span className="metric-note">Current reported total</span>
+      <span className="metric-note">Current total</span>
     </article>
   );
 }

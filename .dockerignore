@@ -1,0 +1,12 @@
+# Build context is the repository root (see backend/Dockerfile).
+# Keep secrets, local environments and build output out of it.
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/node_modules
+frontend/dist

@@ -82,16 +82,71 @@ _SPECIAL_OPERATIONS: dict[str, dict[str, set[str]]] = {
 }
 
 
+_ALL_ROLES = {
+    "CUSTOMER", "AGENT", "CLAIMS_OFFICER", "SURVEYOR", "FINANCE", "MANAGER", "ADMIN",
+}
+_CLAIM_READERS = {"CUSTOMER", "AGENT", "CLAIMS_OFFICER", "SURVEYOR", "FINANCE", "MANAGER"}
+_EVIDENCE_VIEWERS = {"CUSTOMER", "AGENT", "CLAIMS_OFFICER", "SURVEYOR", "MANAGER"}
+
+# Routes added by the digital claims upgrade. Each one lists exactly which
+# roles may call it, so none of them inherits permissions granted to a whole
+# resource in _ROLE_METHODS. Record scope (own claim, assigned inspection,
+# own notification) is still checked afterwards by _ensure_record_scope, and
+# finer rules (participant-only video tokens) live in the endpoints.
+EXPLICIT_OPERATIONS: dict[str, set[str]] = {
+    # Notifications and timeline
+    "GET /notifications/": _ALL_ROLES,
+    "GET /notifications/unread-count": _ALL_ROLES,
+    "POST /notifications/{notification_id}/read": _ALL_ROLES,
+    "POST /notifications/read-all": _ALL_ROLES,
+    "GET /claims/{claim_id}/timeline": _CLAIM_READERS,
+    # Evidence
+    "POST /claims/{claim_id}/evidence/upload-url": {"CUSTOMER", "AGENT", "SURVEYOR"},
+    "POST /claims/{claim_id}/evidence/{evidence_id}/confirm": {"CUSTOMER", "AGENT", "SURVEYOR"},
+    "GET /claims/{claim_id}/evidence": _EVIDENCE_VIEWERS,
+    "GET /claims/{claim_id}/evidence/{evidence_id}/url": _EVIDENCE_VIEWERS,
+    "DELETE /claims/{claim_id}/evidence/{evidence_id}": {"CUSTOMER", "AGENT", "SURVEYOR"},
+    # Evidence requests
+    "POST /claims/{claim_id}/evidence-requests": {"CLAIMS_OFFICER", "SURVEYOR"},
+    "GET /claims/{claim_id}/evidence-requests": _EVIDENCE_VIEWERS,
+    "POST /evidence-requests/{request_id}/fulfil": {"CUSTOMER"},
+    "POST /evidence-requests/{request_id}/cancel": {"CLAIMS_OFFICER", "SURVEYOR"},
+    # Inspection workflow
+    "POST /claims/{claim_id}/self-inspection": {"CUSTOMER", "AGENT"},
+    "GET /inspections/{inspection_id}/checklist": _EVIDENCE_VIEWERS,
+    "POST /inspections/{inspection_id}/submit": {"CUSTOMER", "AGENT"},
+    "POST /claims/{claim_id}/remote-inspection-requests": {"CLAIMS_OFFICER"},
+    "POST /inspections/{inspection_id}/assign": {"CLAIMS_OFFICER"},
+    "GET /inspections/{inspection_id}/findings": {"CLAIMS_OFFICER", "SURVEYOR", "MANAGER"},
+    "POST /inspections/{inspection_id}/findings": {"SURVEYOR"},
+    "PATCH /inspections/{inspection_id}/findings/{finding_id}": {"SURVEYOR"},
+    "DELETE /inspections/{inspection_id}/findings/{finding_id}": {"SURVEYOR"},
+    "POST /inspections/{inspection_id}/report": {"SURVEYOR"},
+    # Video inspections (tokens: participants only, never admins)
+    "POST /inspections/{inspection_id}/video-sessions": {"CLAIMS_OFFICER", "SURVEYOR"},
+    "GET /inspections/{inspection_id}/video-sessions": _EVIDENCE_VIEWERS,
+    "POST /video-sessions/{session_id}/token": {"CUSTOMER", "SURVEYOR"},
+    "POST /video-sessions/{session_id}/end": {"CLAIMS_OFFICER", "SURVEYOR"},
+    "POST /video-sessions/{session_id}/cancel": {"CLAIMS_OFFICER", "SURVEYOR"},
+}
+
+# Operations even ADMIN may not perform: joining a customer's video call is
+# limited to the people on it.
+_ADMIN_EXCLUDED = {"POST /video-sessions/{session_id}/token"}
+
+
 def _resource(route_path: str) -> str:
     return route_path.strip("/").split("/", 1)[0]
 
 
 def _operation_allowed(role: str, method: str, route_path: str) -> bool:
     if role == "ADMIN":
-        return True
+        return f"{method} {route_path}" not in _ADMIN_EXCLUDED
     if route_path == "/auth/me" and method == "GET":
         return True
     operation = f"{method} {route_path}"
+    if operation in EXPLICIT_OPERATIONS:
+        return role in EXPLICIT_OPERATIONS[operation]
     if any(
         operation in operations
         for role_operations in _SPECIAL_OPERATIONS.values()
@@ -108,14 +163,8 @@ def _operation_allowed(role: str, method: str, route_path: str) -> bool:
 
 def _customer_id_for_claim(db: Session, claim_id: int) -> int | None:
     from app.models.claim import Claim
-    from app.models.vehicle import Vehicle
 
-    row = (
-        db.query(Vehicle.customer_id)
-        .join(Claim, Claim.vehicle_id == Vehicle.id)
-        .filter(Claim.id == claim_id)
-        .first()
-    )
+    row = db.query(Claim.customer_id).filter(Claim.id == claim_id).first()
     return row[0] if row else None
 
 
@@ -155,6 +204,28 @@ def _customer_id_for_assessment(db: Session, assessment_id: int) -> int | None:
     return _customer_id_for_claim(db, row[0]) if row else None
 
 
+def _surveyor_assigned_to_claim(db: Session, surveyor_id: int | None, claim_id: int) -> bool:
+    from app.models.inspection import Inspection
+
+    if surveyor_id is None:
+        return False
+    return (
+        db.query(Inspection.id)
+        .filter(Inspection.claim_id == claim_id, Inspection.surveyor_id == surveyor_id)
+        .first()
+        is not None
+    )
+
+
+def _claim_in_scope(db: Session, user: User, claim_id: int) -> bool:
+    """Whether a claim is visible to the user under customer/surveyor scoping."""
+    if user.role == "CUSTOMER":
+        return user.customer_id is not None and _customer_id_for_claim(db, claim_id) == user.customer_id
+    if user.role == "SURVEYOR":
+        return _surveyor_assigned_to_claim(db, user.surveyor_id, claim_id)
+    return True
+
+
 def _ensure_record_scope(
     request: Request, db: Session, user: User, route_path: str
 ) -> None:
@@ -166,6 +237,47 @@ def _ensure_record_scope(
 
     params = request.path_params
     customer_id = user.customer_id
+    if "notification_id" in params:
+        from app.models.notification import Notification
+
+        notification = db.get(Notification, int(params["notification_id"]))
+        if notification is None or notification.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Notification not found")
+    if "evidence_id" in params:
+        from app.models.claim_evidence import ClaimEvidence
+
+        evidence = db.get(ClaimEvidence, int(params["evidence_id"]))
+        if evidence is None or str(evidence.claim_id) != str(params.get("claim_id")):
+            raise HTTPException(status_code=404, detail="Evidence not found")
+    if "finding_id" in params:
+        from app.models.inspection_finding import InspectionFinding
+
+        finding = db.get(InspectionFinding, int(params["finding_id"]))
+        if finding is None or str(finding.inspection_id) != str(params.get("inspection_id")):
+            raise HTTPException(status_code=404, detail="Finding not found")
+    if "session_id" in params:
+        from app.models.inspection import Inspection as InspectionModel
+        from app.models.video_session import VideoSession
+
+        session = db.get(VideoSession, int(params["session_id"]))
+        inspection = (
+            db.get(InspectionModel, session.inspection_id) if session is not None else None
+        )
+        in_scope = inspection is not None and (
+            inspection.surveyor_id == user.surveyor_id
+            if user.role == "SURVEYOR"
+            else _claim_in_scope(db, user, inspection.claim_id)
+        )
+        if not in_scope:
+            raise HTTPException(status_code=404, detail="Video session not found")
+    if "request_id" in params:
+        from app.models.evidence_request import EvidenceRequest
+
+        evidence_request = db.get(EvidenceRequest, int(params["request_id"]))
+        if evidence_request is None or not _claim_in_scope(
+            db, user, evidence_request.claim_id
+        ):
+            raise HTTPException(status_code=404, detail="Evidence request not found")
     if user.role == "CUSTOMER":
         if customer_id is None:
             raise HTTPException(status_code=403, detail="Customer account is not linked")
@@ -284,6 +396,10 @@ async def authorize_request(
         )
 
     route_path = request.scope["route"].path
+    # Vercel deployments mount every router under /api; permissions are
+    # written against the unprefixed paths.
+    if route_path.startswith("/api/"):
+        route_path = route_path[len("/api"):]
     if not _operation_allowed(user.role, request.method, route_path):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

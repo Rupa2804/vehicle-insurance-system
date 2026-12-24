@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Integer, Numeric, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -19,6 +19,7 @@ class RepairEstimate(Base):
 
     claim_id: Mapped[int] = mapped_column(
         Integer,
+        ForeignKey("claims.id"),
         nullable=False,
         index=True
     )

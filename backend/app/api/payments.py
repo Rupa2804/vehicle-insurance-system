@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.permissions import authorize_request
 from app.database.database import get_db
+from app.models.user import User
 from app.schemas.payment import PaymentCreate, PaymentResponse
 from app.services.payment_service import PaymentService
 from app.utils.exceptions import NotFoundError, ValidationError, ConflictError
@@ -88,12 +89,13 @@ def get_payments_by_settlement(
 )
 def process_payment(
     payment_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     try:
         service = PaymentService(db)
 
-        payment = service.process_payment(payment_id)
+        payment = service.process_payment(payment_id, user)
 
         db.commit()
         db.refresh(payment)
@@ -121,12 +123,13 @@ def process_payment(
 )
 def fail_payment(
     payment_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     try:
         service = PaymentService(db)
 
-        payment = service.mark_failed(payment_id)
+        payment = service.mark_failed(payment_id, user)
 
         db.commit()
         db.refresh(payment)
@@ -154,12 +157,13 @@ def fail_payment(
 )
 def refund_payment(
     payment_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     try:
         service = PaymentService(db)
 
-        payment = service.refund(payment_id)
+        payment = service.refund(payment_id, user)
 
         db.commit()
         db.refresh(payment)

@@ -39,17 +39,16 @@ type LoginFields = z.infer<typeof loginSchema>;
 type RegistrationFields = z.infer<typeof registrationSchema>;
 
 export function Login() {
-  const [isRegistering, setIsRegistering] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(
+    () => new URLSearchParams(window.location.search).get("mode") === "register",
+  );
   return (
     <main className="login-page">
-      <div className="login-decoration decor-one" />
-      <div className="login-decoration decor-two" />
       {isRegistering ? (
         <RegisterForm onSwitch={() => setIsRegistering(false)} />
       ) : (
         <SignInForm onSwitch={() => setIsRegistering(true)} />
       )}
-      <div className="login-bottom">A calmer view of every claim.</div>
     </main>
   );
 }
@@ -57,7 +56,7 @@ export function Login() {
 function LoginBrand() {
   return (
     <div className="login-brand">
-      <div className="brand-mark"><ShieldCheck size={22} /></div>
+      <div className="brand-mark"><ShieldCheck size={16} strokeWidth={1.75} /></div>
       <span>claimcare-portal</span>
     </div>
   );
@@ -86,9 +85,8 @@ function SignInForm({ onSwitch }: { onSwitch: () => void }) {
   return (
     <section className="login-card">
       <LoginBrand />
-      <div className="login-eyebrow">INSURANCE OPERATIONS</div>
-      <h1>Good to see you.</h1>
-      <p className="login-subtitle">Sign in to your secure claims workspace.</p>
+      <h1>Sign in</h1>
+      <p className="login-subtitle">Choose the role your account was set up with.</p>
       <form className="login-form" onSubmit={handleSubmit(submit)} noValidate>
         <label htmlFor="role">Sign in as</label>
         <select id="role" {...register("role")} defaultValue="">
@@ -112,7 +110,6 @@ function SignInForm({ onSwitch }: { onSwitch: () => void }) {
           {!isSubmitting && <ArrowRight size={17} />}
         </button>
       </form>
-      <div className="login-footnote"><span className="secure-dot" /> Protected with secure account access</div>
       <p className="login-account-help">
         Need a customer account?{" "}
         <button className="auth-mode-toggle" onClick={onSwitch} type="button">Create one</button>
@@ -145,9 +142,8 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
   return (
     <section className="login-card">
       <LoginBrand />
-      <div className="login-eyebrow">CUSTOMER REGISTRATION</div>
-      <h1>Create your account.</h1>
-      <p className="login-subtitle">Your customer profile and secure login are created together.</p>
+      <h1>Create your account</h1>
+      <p className="login-subtitle">For policyholders. Your profile and login are created together.</p>
       <form className="login-form" onSubmit={handleSubmit(submit)} noValidate>
         <label htmlFor="name">Full name</label>
         <input id="name" autoComplete="name" {...register("name")} />
@@ -186,7 +182,7 @@ function RegisterForm({ onSwitch }: { onSwitch: () => void }) {
           {!isSubmitting && <ArrowRight size={17} />}
         </button>
       </form>
-      <div className="login-footnote"><span className="secure-dot" /> Customer accounts only</div>
+      <p className="login-footnote">Staff accounts are issued by your administrator.</p>
       <p className="login-account-help">
         Already registered?{" "}
         <button className="auth-mode-toggle" onClick={onSwitch} type="button">Sign in</button>

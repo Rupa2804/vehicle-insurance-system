@@ -50,7 +50,7 @@ def create_claim(
                 or accident.customer_id != user.customer_id
             ):
                 raise HTTPException(status_code=404, detail="Related record not found")
-        return service.create_claim(data)
+        return service.create_claim(data, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -71,8 +71,7 @@ def get_all_claims(
         if user.role == "CUSTOMER":
             return (
                 db.query(Claim)
-                .join(Vehicle, Claim.vehicle_id == Vehicle.id)
-                .filter(Vehicle.customer_id == user.customer_id)
+                .filter(Claim.customer_id == user.customer_id)
                 .offset(skip)
                 .limit(limit)
                 .all()
@@ -133,11 +132,12 @@ def update_claim(
     claim_id: int,
     data: ClaimUpdate,
     db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
     service = ClaimService(db)
 
     try:
-        return service.update_claim(claim_id, data)
+        return service.update_claim(claim_id, data, user)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -150,8 +150,9 @@ def update_claim_status(
     claim_id: int,
     data: ClaimStatusUpdate,
     db: Session = Depends(get_db),
+    user: User = Depends(authorize_request),
 ):
-    return ClaimService(db).update_claim_status(claim_id, data)
+    return ClaimService(db).update_claim_status(claim_id, data, user)
 
 
 @router.delete("/{claim_id}")

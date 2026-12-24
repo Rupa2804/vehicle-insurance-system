@@ -18,110 +18,17 @@ from app.schemas.payment import PaymentCreate
 from app.schemas.repair_estimate import RepairEstimateCreate
 from app.schemas.settlement import SettlementCreate
 import app.main as main
+from helpers import (
+    approve_claim,
+    create_accident,
+    create_claim_graph,
+    create_customer,
+    create_policy,
+    create_vehicle,
+    login_headers,
+    prepare_for_approval,
+)
 
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    @event.listens_for(engine, "connect")
-    def enable_foreign_keys(connection, _record) -> None:
-        cursor = connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    Base.metadata.create_all(engine)
-    session_factory = sessionmaker(
-        bind=engine,
-        autocommit=False,
-        autoflush=False,
-    )
-
-    def override_get_db() -> Iterator[Session]:
-        db = session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    monkeypatch.setattr(main, "create_db_and_tables", lambda: None)
-    main.app.dependency_overrides[get_db] = override_get_db
-
-    try:
-        with TestClient(main.app, raise_server_exceptions=False) as test_client:
-            db = session_factory()
-            admin = User(
-                email="test-admin@example.com",
-                password_hash=hash_password("AdminPassword123!"),
-                role="ADMIN",
-            )
-            db.add(admin)
-            db.commit()
-            db.refresh(admin)
-            test_client.headers["Authorization"] = (
-                f"Bearer {create_access_token(admin.id, admin.role)}"
-            )
-            db.close()
-            yield test_client
-    finally:
-        main.app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
-
-
-def create_customer(client: TestClient, email: str = "owner@example.com") -> int:
-    response = client.post(
-        "/customers/",
-        json={
-            "name": "Vehicle Owner",
-            "email": email,
-            "phone": "1234567890",
-            "address": "1 Main Street",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
-
-
-def create_vehicle(client: TestClient, customer_id: int) -> int:
-    response = client.post(
-        "/vehicles/",
-        json={
-            "customer_id": customer_id,
-            "registration_number": "ABC-123",
-            "vin": "VIN-123456789",
-            "make": "Example",
-            "model": "Model One",
-            "manufacture_year": 2022,
-            "vehicle_type": "CAR",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
-
-
-def create_policy(
-    client: TestClient, customer_id: int, vehicle_id: int
-) -> int:
-    response = client.post(
-        "/policies/",
-        json={
-            "customer_id": customer_id,
-            "vehicle_id": vehicle_id,
-            "policy_number": "POL-123",
-            "policy_type": "COMPREHENSIVE",
-            "start_date": "2025-01-01",
-            "end_date": "2026-12-31",
-            "premium": "1200.00",
-            "coverage_limit": "50000.00",
-            "deductible": "500.00",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
 
 
 def test_password_mobile_and_relationship_id_constraints() -> None:
@@ -185,59 +92,6 @@ def test_password_mobile_and_relationship_id_constraints() -> None:
         with pytest.raises(ValidationError):
             model(**values, **{field_name: -1})
 
-
-def create_accident(
-    client: TestClient, customer_id: int, vehicle_id: int
-) -> int:
-    response = client.post(
-        "/accidents/",
-        json={
-            "vehicle_id": vehicle_id,
-            "customer_id": customer_id,
-            "accident_date": "2025-02-01",
-            "accident_time": "10:30:00",
-            "location": "Main Street",
-            "accident_type": "COLLISION",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
-
-
-def create_claim_graph(client: TestClient) -> dict[str, int]:
-    customer_id = create_customer(client)
-    vehicle_id = create_vehicle(client, customer_id)
-    policy_id = create_policy(client, customer_id, vehicle_id)
-    accident_id = create_accident(client, customer_id, vehicle_id)
-    response = client.post(
-        "/claims/",
-        json={
-            "policy_id": policy_id,
-            "vehicle_id": vehicle_id,
-            "accident_id": accident_id,
-            "claim_type": "COLLISION",
-            "claimed_amount": "5000.00",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return {
-        "customer_id": customer_id,
-        "vehicle_id": vehicle_id,
-        "policy_id": policy_id,
-        "accident_id": accident_id,
-        "claim_id": response.json()["id"],
-    }
-
-
-def login_headers(
-    client: TestClient, email: str, password: str, role: str
-) -> dict[str, str]:
-    response = client.post(
-        "/auth/login",
-        json={"email": email, "password": password, "role": role},
-    )
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def test_health_endpoints(client: TestClient) -> None:
@@ -847,6 +701,11 @@ def test_claims_officer_must_review_before_terminal_decision(
     )
     assert review.status_code == 200, review.text
     assert review.json()["status"] == "UNDER_REVIEW"
+    # Approval needs a surveyor's completed inspection and an approved assessment.
+    assert client.patch(
+        status_path, json={"status": "APPROVED"}, headers=officer_headers
+    ).status_code == 409
+    prepare_for_approval(client, claim_id)
     approved = client.patch(
         status_path, json={"status": "APPROVED"}, headers=officer_headers
     )
@@ -867,9 +726,14 @@ def test_claims_officer_must_review_before_terminal_decision(
         headers=officer_headers,
     )
     assert rejected_claim.status_code == 200, rejected_claim.text
-    rejected_claim = client.patch(
+    assert client.patch(
         f"/claims/{second_claim.json()['id']}/status",
         json={"status": "REJECTED"},
+        headers=officer_headers,
+    ).status_code == 400
+    rejected_claim = client.patch(
+        f"/claims/{second_claim.json()['id']}/status",
+        json={"status": "REJECTED", "reason": "Damage not covered"},
         headers=officer_headers,
     )
     assert rejected_claim.status_code == 200, rejected_claim.text
@@ -1142,13 +1006,7 @@ def test_settlement_payment_and_report_endpoints(client: TestClient) -> None:
     assert client.post(
         "/settlements/", json=settlement_data, headers=finance_headers
     ).status_code == 409
-    status_path = f"/claims/{graph['claim_id']}/status"
-    assert client.patch(
-        status_path, json={"status": "UNDER_REVIEW"}
-    ).status_code == 200
-    assert client.patch(
-        status_path, json={"status": "APPROVED"}
-    ).status_code == 200
+    approve_claim(client, graph["claim_id"])
     assert client.get(
         f"/claims/{graph['claim_id']}", headers=finance_headers
     ).status_code == 200

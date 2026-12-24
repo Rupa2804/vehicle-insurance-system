@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     Integer,
     String,
     Text,
@@ -31,6 +32,15 @@ class Claim(Base):
 
     vehicle_id: Mapped[int] = mapped_column(
         ForeignKey("vehicles.id"), nullable=False, index=True
+    )
+
+    # Owner at filing time, copied from the policy. Access control uses this
+    # column so a later vehicle transfer cannot move claim visibility.
+    customer_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("customers.id"),
+        nullable=False,
+        index=True,
     )
 
     accident_id: Mapped[int] = mapped_column(

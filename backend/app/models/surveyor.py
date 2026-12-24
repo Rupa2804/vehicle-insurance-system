@@ -1,4 +1,4 @@
-from sqlalchemy import Integer, String
+from sqlalchemy import Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -37,4 +37,8 @@ class Surveyor(Base):
 
     active_claim_count: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False
+    )
+
+    max_active_inspections: Mapped[int] = mapped_column(
+        Integer, default=5, server_default=text("5"), nullable=False
     )

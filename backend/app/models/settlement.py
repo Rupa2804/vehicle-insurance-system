@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Integer, Numeric, String
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -18,6 +18,7 @@ class Settlement(Base):
 
     claim_id: Mapped[int] = mapped_column(
         Integer,
+        ForeignKey("claims.id"),
         nullable=False,
         unique=True,
         index=True
